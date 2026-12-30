@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GamepadLab · Razer V4 — проверка USB</title>
+<style>
+:root{color-scheme:dark;--bg:#08182c;--panel:#112d49;--muted:#a9c5e1;--accent:#59e2d0}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#091c33,#081423);color:#eaf5ff;font:clamp(16px,1.4vw,25px)/1.5 system-ui,sans-serif}
+main{width:min(95%,1100px);margin:4vh auto 6vh}h1{font-size:clamp(28px,3vw,48px);line-height:1.15;margin:12px 0}h2{font-size:1.2em;margin:0 0 .6em}p{margin:.5em 0;color:var(--muted)}.tag{color:var(--accent);font-weight:700;letter-spacing:.08em;font-size:.8em}section{background:var(--panel);border:1px solid #2b5575;border-radius:20px;padding:clamp(16px,2.4vw,32px);margin:18px 0}.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.card{background:#0b2238;border-radius:12px;padding:12px 18px}.value{font-weight:750;color:#eaf5ff;display:block;font-size:1.1em}.label{color:var(--muted);font-size:.85em}button{background:var(--accent);color:#092333;font:inherit;font-weight:800;border:0;border-radius:12px;min-height:56px;padding:.65em 1.2em;margin:8px 0;cursor:pointer;width:100%}button:focus-visible{outline:4px solid #fff;outline-offset:4px}button:disabled{background:#314b62;color:#b1c2d4;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#071929;border-radius:12px;padding:16px;margin:12px 0;color:#e2f5ff;font:inherit;font-size:.88em}small{color:var(--muted)}.notice{border-left:4px solid var(--accent);padding-left:14px}
+</style></head>
+<body><main><div class="tag">GAMEPADLAB · EXPERIMENT 01</div><h1>Razer V4: доступ к настройкам</h1><p>Проверка, может ли браузер Xbox обращаться к служебному USB-интерфейсу контроллера. Никаких изменений прошивки, мёртвой зоны или профилей.</p>
+<section><h2>1. Возможности браузера</h2><div class="steps"><div class="card"><span class="label">WebHID</span><span id="hid" class="value">Проверка…</span></div><div class="card"><span class="label">WebUSB</span><span id="usb" class="value">Проверка…</span></div><div class="card"><span class="label">Gamepad API</span><span id="gamepad" class="value">Проверка…</span></div></div><p>Gamepad API читает положение стиков. Для изменения настроек нужен доступ к служебному интерфейсу. Наличие WebUSB само по себе этого не доказывает.</p></section>
+<section><h2>2. Проверка Razer</h2><p>Подключи Wolverine V4 по USB. В Edge включи режим управления браузером, чтобы нажать кнопку. При запросе разрешения выбери Razer V4.</p><button id="check">Проверить подключение Razer</button><pre id="result" aria-live="polite">Ожидание…</pre><p class="notice">Страница проверяет только разрешение, описание HID и возможность открыть и сразу закрыть интерфейс. Не отправляет команд записи или чтения конфигурации.</p></section><small>Покажи результат на фото. Отдельная экспериментальная страница; обычные тесты GamepadLab не изменены.</small></main>
+<script>
+(function(){
+"use strict";
+var el=function(id){return document.getElementById(id);};
+var supported=!!(window.isSecureContext && navigator.hid && typeof navigator.hid.requestDevice==="function");
+el("hid").textContent=supported?"Доступен":"Недоступен";
+el("usb").textContent=window.isSecureContext&&navigator.usb&&typeof navigator.usb.requestDevice==="function"?"Доступен":"Недоступен";
+el("gamepad").textContent=typeof navigator.getGamepads==="function"?"Доступен":"Недоступен";
+var btn=el("check"), result=el("result");
+btn.disabled=!supported;
+result.textContent=supported?"Нажми кнопку для проверки.": "WebHID не предоставлен браузером. Прямая настройка через этот интерфейс невозможна. Gamepad API не позволяет записывать мёртвую зону.";
+function hex(n){return Number(n).toString(16).toUpperCase().padStart(4,"0");}
+function reports(collections,out){(collections||[]).forEach(function(c){
+(c.featureReports||[]).forEach(function(r){out.add(r.reportId);});
+reports(c.children,out);
+});}
+async function check(){
+btn.disabled=true; result.textContent="Ожидание выбора устройства…";
+try{
+var devices=await navigator.hid.requestDevice({filters:[{vendorId:0x1532, productId:0x0A7C},{vendorId:0x1532,productId:0x0A74}]});
+if(!devices.length){result.textContent="Устройство не выбрано или браузер не предоставляет служебный USB-интерфейс Razer V4. Это ещё не доказательство отсутствия интерфейса.";return;}
+var lines=[];
+for(var d of devices){
+var ids=new Set();reports(d.collections,ids);
+var displayIds=Array.from(ids).map(function(x){return String(x);}).join(", ")||"нет";
+lines.push((d.productName||"Razer V4")+" · "+hex(d.vendorId)+":"+hex(d.productId)+"\nFeature report IDs: "+displayIds);
+if(!ids.has(10)){lines.push("Идентификатор служебного отчёта 10 не обнаружен; настройки не проверялись.");continue;}
+try{
+if(!d.opened){await d.open(); try{lines.push("USB-интерфейс открыт успешно.");}finally{await d.close();}}
+else{lines.push("Интерфейс уже открыт.");}
+lines.push("Кандидат на дальнейшую проверку: отчёт 10 доступен в описании. Чтение и запись настроек ещё не проверены.");
+}catch(e){lines.push("Не удалось открыть интерфейс: "+(e.name||"Ошибка")+" "+(e.message||""));}
+}
+result.textContent=lines.join("\n\n");
+}catch(e){result.textContent="Запрос доступа не выполнен: "+(e.name||"Ошибка")+" "+(e.message||"");}
+finally{btn.disabled=false;}
+}
+btn.addEventListener("click",check);
+})();
+</script></body></html>
